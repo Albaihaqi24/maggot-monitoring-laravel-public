@@ -1,0 +1,2 @@
+@props(['label','value','unit'=>'','icon'=>'scale','note'=>''])
+<article class="card kpi-card" data-testid="kpi-card"><div class="flex items-center justify-between gap-3"><p class="text-sm font-medium text-slate-500">{{ $label }}</p><span class="kpi-icon"><x-icon :name="$icon"/></span></div><p class="kpi-value">{{ $value }} @if($unit)<small class="text-sm font-normal text-slate-400">{{ $unit }}</small>@endif</p>@if($note)<p class="mt-3 text-xs leading-relaxed text-slate-500">{{ $note }}</p>@endif</article>
