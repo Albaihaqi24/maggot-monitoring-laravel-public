@@ -3,6 +3,7 @@
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ReportController;
 use App\Livewire\Batches;
+use App\Livewire\Finance;
 use App\Livewire\Operations;
 use App\Livewire\OperatorDashboard;
 use App\Livewire\Operators;
@@ -38,6 +39,8 @@ Route::middleware('auth')->group(function (): void {
             Route::get('/tasks', Tasks::class)->name('tasks');
             Route::get('/operators', Operators::class)->name('operators');
             Route::get('/settings', Settings::class)->name('settings');
+            Route::get('/finance', Finance::class)->name('finance');
+            Route::get('/finance.csv', [ReportController::class, 'finance'])->name('finance.report');
             Route::get('/reports.csv', [ReportController::class, 'download'])->name('reports');
         });
     });

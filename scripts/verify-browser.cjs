@@ -62,6 +62,54 @@ async function saved(page) {
     await page.getByRole('status').filter({ hasText: 'Catatan berhasil disimpan.' }).waitFor({ state: 'visible' });
     assert.equal(await page.getByRole('alert').count(), 0, 'Penyimpanan berhasil tidak boleh menyisakan error form');
 }
+async function financeWorkflow(owner, operatorContext) {
+    await owner.goto(base + '/finance');
+    await owner.getByRole('heading', { name: 'Penjualan & biaya', exact: true }).waitFor();
+    const buyer = 'Pembeli uji keuangan ' + Date.now();
+    const originalTime = await owner.getByLabel('Waktu penjualan (WIB)', { exact: true }).inputValue();
+    const saleTime = new Date(new Date(originalTime + 'Z').getTime() + 60000).toISOString().slice(0, 16);
+    await owner.getByLabel('Waktu penjualan (WIB)', { exact: true }).fill(saleTime);
+    await choose(owner, 'Asal panen', 'UI-DONE');
+    await owner.getByLabel('Nama pembeli', { exact: true }).fill(buyer);
+    await owner.getByLabel('Jumlah terjual (kg)', { exact: true }).fill('2');
+    await owner.getByLabel('Harga transaksi (Rp/kg)', { exact: true }).fill('12000,50');
+    await owner.getByText('Total penjualan: Rp 24.001,00', { exact: true }).waitFor();
+    await owner.getByRole('button', { name: 'Simpan penjualan', exact: true }).click();
+    await owner.getByRole('status').filter({ hasText: 'Catatan keuangan berhasil disimpan.' }).waitFor();
+    await owner.reload();
+    await owner.getByRole('row').filter({ hasText: buyer }).waitFor();
+    await owner.getByRole('button', { name: 'Pembayaran', exact: true }).click();
+    await choose(owner, 'Penjualan belum lunas', buyer);
+    await owner.getByLabel('Waktu pembayaran (WIB)', { exact: true }).fill(saleTime);
+    await owner.getByLabel('Jumlah diterima (Rp)', { exact: true }).fill('10000');
+    await owner.getByRole('button', { name: 'Simpan pembayaran', exact: true }).click();
+    await owner.getByRole('status').filter({ hasText: 'Catatan keuangan berhasil disimpan.' }).waitFor();
+    await owner.getByRole('row').filter({ hasText: buyer }).filter({ hasText: 'Belum lunas' }).waitFor();
+    await choose(owner, 'Penjualan belum lunas', buyer);
+    await owner.getByLabel('Waktu pembayaran (WIB)', { exact: true }).fill(saleTime);
+    await owner.getByLabel('Jumlah diterima (Rp)', { exact: true }).fill('14001');
+    await owner.getByRole('button', { name: 'Simpan pembayaran', exact: true }).click();
+    await owner.getByRole('row').filter({ hasText: buyer }).filter({ hasText: 'Sisa Rp 0,00' }).waitFor();
+    await owner.getByRole('button', { name: 'Biaya', exact: true }).click();
+    await owner.getByLabel('Jumlah biaya (Rp)', { exact: true }).fill('5000');
+    await owner.getByLabel('Keterangan', { exact: true }).fill('Ongkos kirim uji keuangan');
+    await owner.getByRole('button', { name: 'Simpan biaya', exact: true }).click();
+    await owner.locator('[data-testid=kpi-card]').filter({ hasText: 'Laba berdasarkan biaya tercatat' }).getByText('Rp 19.001,00', { exact: true }).waitFor();
+    for (const width of [1440, 390]) {
+        await owner.setViewportSize({ width, height: 960 });
+        await owner.reload();
+        await owner.getByRole('heading', { name: 'Penjualan & biaya', exact: true }).waitFor();
+        const overflow = await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
+        assert.equal(overflow, false, 'Finance horizontal overflow at ' + width);
+        await owner.screenshot({ path: path.join(output, 'finance-' + width + '.png'), fullPage: true });
+    }
+    const month = await owner.getByLabel('Periode (WIB)', { exact: true }).inputValue();
+    const report = await owner.context().request.get(base + '/finance.csv?month=' + month);
+    assert.equal(report.status(), 200);
+    assert((await report.text()).includes(buyer));
+    assert.equal((await operatorContext.request.get(base + '/finance')).status(), 403);
+    return { sale: 'persisted', partialPayment: 'passed', paid: 'passed', expenses: 'passed', profit: '19001.00', export: 'passed', operatorDenied: true, viewports: [1440, 390] };
+}
 (async () => {
     fs.mkdirSync(output, { recursive: true });
     const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true });
@@ -121,11 +169,12 @@ async function saved(page) {
         const report = await ownerContext.request.get(base + '/reports.csv?from=' + recordDay + '&until=' + recordDay);
         assert.equal(report.status(), 200);
         assert.equal(((await report.text()).match(/Browser input validation/g) || []).length, 1, 'Klik ganda tidak boleh menggandakan limbah masuk');
+        const finance = await financeWorkflow(owner, operatorContext);
         await operator.getByRole('button', { name: 'Keluar', exact: true }).click();
         await operator.getByRole('dialog').getByRole('button', { name: 'Ya, keluar', exact: true }).click();
         await operator.waitForURL('**/login');
         assert.deepEqual(errors, [], 'Console / page errors');
         fs.writeFileSync(path.join(output, 'results.json'), JSON.stringify({ checkedAt: new Date().toISOString(), environment: 'MySQL testing, port 8001', results, manualCharts: ['biomass', 'feeding', 'harvest'], chartsRefreshes: 4, operatorInput: 'validation, retained fields, double-click save, feeding task, checklist, shared KPI', logout: 'passed', errors }, null, 2));
-        console.log(JSON.stringify({ result: 'passed', viewports: results.length, manualCharts: 3, chartsRefreshes: 4, errors: errors.length, screenshots: output }));
+        console.log(JSON.stringify({ result: 'passed', viewports: results.length, manualCharts: 3, chartsRefreshes: 4, finance, errors: errors.length, screenshots: output }));
     } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

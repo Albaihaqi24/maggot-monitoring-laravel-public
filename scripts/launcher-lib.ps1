@@ -35,10 +35,12 @@ function Write-MaggotJson([string]$Path, $Value) {
     Move-Item -LiteralPath $temporary -Destination $Path -Force
 }
 
-function Get-MaggotListener([int]$Port, [string]$Executable = '', [string]$Marker = '') {
+function Get-MaggotListener([int]$Port, [string]$Executable = '', [string]$Marker = '', [switch]$AllowUnverified) {
     try { $listeners = @(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $_.LocalPort -eq $Port }) }
     catch { $listeners = @() }
-    if (@($listeners | Where-Object { $_.LocalAddress -notin @('127.0.0.1', '::1') }).Count -gt 0) {
+    $externalListeners = @($listeners | Where-Object { $_.LocalAddress -notin @('127.0.0.1', '::1') })
+    if ($externalListeners.Count -gt 0) {
+        if ($AllowUnverified) { return $externalListeners[0] }
         throw "Port $Port mendengar di luar loopback. Periksa layanan tersebut; launcher tidak mengubah firewall."
     }
     $listeners = @($listeners | Where-Object { $_.OwningProcess -gt 0 })
@@ -49,20 +51,42 @@ function Get-MaggotListener([int]$Port, [string]$Executable = '', [string]$Marke
             if (!$pending.AsyncWaitHandle.WaitOne(1000)) { return $null }
             try { $client.EndConnect($pending) } catch { return $null }
         } finally { $client.Dispose() }
-        if (!$Executable -or !$Marker) { throw "Port $Port aktif, tetapi Windows tidak menyediakan metadata pemilik. Tidak membuat proses tambahan." }
+        if (!$Executable -or !$Marker) {
+            if ($AllowUnverified) { return [pscustomobject]@{ LocalAddress = '127.0.0.1'; LocalPort = $Port; OwningProcess = 0 } }
+            throw "Port $Port aktif, tetapi Windows tidak menyediakan metadata pemilik. Tidak membuat proses tambahan."
+        }
         $candidates = @(Find-MaggotProcess $Executable $Marker)
         if ([IO.Path]::GetFileName($Executable) -ieq 'php.exe') {
             $candidates = @($candidates | Where-Object { $_.CommandLine -match ('-S\s+127\.0\.0\.1:' + $Port + '\b') })
         }
-        if ($candidates.Count -eq 0) { throw "Port $Port aktif tetapi proses proyek tidak dapat diverifikasi. Tidak membuat duplikat." }
+        if ($candidates.Count -eq 0) {
+            if ($AllowUnverified) { return [pscustomobject]@{ LocalAddress = '127.0.0.1'; LocalPort = $Port; OwningProcess = 0 } }
+            throw "Port $Port aktif tetapi proses proyek tidak dapat diverifikasi. Tidak membuat duplikat."
+        }
         return [pscustomobject]@{ LocalAddress = '127.0.0.1'; LocalPort = $Port; OwningProcess = $candidates[0].ProcessId }
     }
     return $listeners[0]
 }
 
+function Get-MaggotAvailablePort([int]$StartPort = 8000, [int]$EndPort = 8010) {
+    if ($StartPort -lt 1 -or $EndPort -gt 65535 -or $StartPort -gt $EndPort) {
+        throw 'Rentang port Laravel tidak valid.'
+    }
+    for ($port = $StartPort; $port -le $EndPort; $port++) {
+        if (!(Get-MaggotListener $port -AllowUnverified)) { return $port }
+    }
+    throw "Tidak ada port lokal kosong pada rentang $StartPort-$EndPort."
+}
+
 function Get-MaggotProcess([int]$ProcessId) {
     if ($ProcessId -le 0) { return $null }
     return Get-CimInstance Win32_Process -Filter "ProcessId = $ProcessId" -ErrorAction Stop
+}
+
+function Get-MaggotProcessPort([string]$CommandLine) {
+    if ($CommandLine -match '(?i)--port(?:=|\s+)(\d+)\b') { return [int]$matches[1] }
+    if ($CommandLine -match '(?i)-S\s+127\.0\.0\.1:(\d+)\b') { return [int]$matches[1] }
+    return $null
 }
 
 function Find-MaggotProcess([string]$Executable, [string]$Marker) {
@@ -73,12 +97,33 @@ function Find-MaggotProcess([string]$Executable, [string]$Marker) {
     })
 }
 
+function Test-MaggotProcessIdentity($Process, [string]$Executable, [string]$Marker) {
+    return [bool]($Process -and $Process.ExecutablePath -and $Process.CommandLine -and
+        [IO.Path]::GetFullPath($Process.ExecutablePath) -ieq [IO.Path]::GetFullPath($Executable) -and
+        $Process.CommandLine.IndexOf($Marker, [StringComparison]::OrdinalIgnoreCase) -ge 0)
+}
+
 function Assert-MaggotProcess($Process, [string]$Executable, [string]$Marker) {
-    if (!$Process -or !$Process.ExecutablePath -or
-        [IO.Path]::GetFullPath($Process.ExecutablePath) -ine [IO.Path]::GetFullPath($Executable) -or
-        $Process.CommandLine.IndexOf($Marker, [StringComparison]::OrdinalIgnoreCase) -lt 0) {
+    if (!(Test-MaggotProcessIdentity $Process $Executable $Marker)) {
         throw 'Port/proses dimiliki layanan lain atau identitasnya tidak dapat diverifikasi. Tidak membuat proses tambahan.'
     }
+}
+
+function Test-MaggotLaravelListener($Listener, [int]$Port, [string]$Executable, [string]$Marker) {
+    if (!$Listener -or [int]$Listener.OwningProcess -le 0) { return $false }
+    $owner = Get-MaggotProcess ([int]$Listener.OwningProcess)
+    if (!$owner) { return $false }
+    $candidates = @($owner)
+    if ($owner.ParentProcessId -gt 0) {
+        $parent = Get-MaggotProcess ([int]$owner.ParentProcessId)
+        if ($parent) { $candidates += $parent }
+    }
+    foreach ($candidate in $candidates) {
+        if (!(Test-MaggotProcessIdentity $candidate $Executable $Marker)) { continue }
+        if ((Get-MaggotProcessPort $candidate.CommandLine) -ne $Port) { continue }
+        if ($candidate.CommandLine -match '(?i)artisan.*serve|(?:^|\s)-S\s+') { return $true }
+    }
+    return $false
 }
 
 function Get-MaggotOwnedProcess($Entry) {
@@ -106,23 +151,39 @@ function Wait-MaggotReady([scriptblock]$Check, [string]$Description, [int]$Secon
     throw "$Description belum siap setelah $Seconds detik. Periksa koneksi, port, dan log lokal."
 }
 
+function Test-MaggotLoginResponse([int]$StatusCode, [string]$Content, [string]$Cookies, [switch]$ProxyCheck) {
+    if ($StatusCode -ne 200 -or $Content -notmatch '(?i)<title>[^<]*Maggot Monitoring</title>' -or
+        $Content -notmatch 'name="email"' -or $Content -notmatch 'type="password"') { return $false }
+    if ($ProxyCheck) {
+        return $Content.Contains('https://launcher-check.ngrok-free.app') -and
+            $Content -notmatch '(src|href)="http://' -and $Cookies -match '(?i);\s*secure'
+    }
+    return $true
+}
+
 function Test-MaggotLogin([string]$BaseUrl, [switch]$ProxyCheck) {
+    $request = [Net.HttpWebRequest]::Create([Uri]($BaseUrl + '/login'))
+    $request.Method = 'GET'
+    $request.Proxy = $null
+    $request.Timeout = 8000
+    $request.ReadWriteTimeout = 8000
+    $request.Headers['ngrok-skip-browser-warning'] = '1'
+    if ($ProxyCheck) {
+        $request.Headers['X-Forwarded-Proto'] = 'https'
+        $request.Headers['X-Forwarded-Host'] = 'launcher-check.ngrok-free.app'
+        $request.Headers['X-Forwarded-Port'] = '443'
+    }
+    $response = $null
+    try { $response = $request.GetResponse() }
+    catch [Net.WebException] {
+        $response = $_.Exception.Response
+        if (!$response) { return $false }
+    }
     try {
-        $headers = @{ 'ngrok-skip-browser-warning' = '1' }
-        if ($ProxyCheck) {
-            $headers['X-Forwarded-Proto'] = 'https'
-            $headers['X-Forwarded-Host'] = 'launcher-check.ngrok-free.app'
-            $headers['X-Forwarded-Port'] = '443'
-        }
-        $response = Invoke-WebRequest -Uri ($BaseUrl + '/login') -Headers $headers -UseBasicParsing -TimeoutSec 8
-        if ($response.StatusCode -ne 200 -or $response.Content -notmatch 'name="email"' -or $response.Content -notmatch 'type="password"') { return $false }
-        if ($ProxyCheck) {
-            $cookies = [string]$response.Headers['Set-Cookie']
-            return $response.Content.Contains('https://launcher-check.ngrok-free.app') -and
-                $response.Content -notmatch '(src|href)="http://' -and $cookies -match '(?i);\s*secure'
-        }
-        return $true
-    } catch { return $false }
+        $reader = [IO.StreamReader]::new($response.GetResponseStream())
+        try { $content = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        return Test-MaggotLoginResponse ([int]$response.StatusCode) $content ([string]$response.Headers['Set-Cookie']) -ProxyCheck:$ProxyCheck
+    } finally { $response.Dispose() }
 }
 
 function Set-MaggotPublicEnvironment([string]$Path, [string]$PublicUrl) {

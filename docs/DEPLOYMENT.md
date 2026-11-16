@@ -23,18 +23,21 @@ Buka dua terminal PowerShell:
 ```powershell
 Set-Location 'C:\Maggot\laravel-maggot'
 .\scripts\start-mysql.ps1
+$port = 8001 # gunakan port kosong yang dicetak/dipilih; launcher utama memilih otomatis
 $env:APP_DEBUG = 'false'
 $env:SESSION_SECURE_COOKIE = 'true'
 $env:TRUSTED_PROXIES = '127.0.0.1'
-& 'C:/xampp/php/php.exe' artisan serve --host=127.0.0.1 --port=8000
+$env:APP_URL = "http://127.0.0.1:$port"
+& 'C:/xampp/php/php.exe' artisan serve --host=127.0.0.1 "--port=$port"
 ```
 
-Server Laravel hanya bind ke loopback. `TRUSTED_PROXIES` hanya mempercayai cloudflared lokal agar Laravel membaca skema HTTPS dan host dari forwarded headers. URL route/aset HTTP mengikuti request publik; jangan hardcode URL Quick Tunnel yang berubah. Jangan membuka port MySQL 33307 ke LAN/internet.
+Server Laravel hanya bind ke loopback. Jika port 8000 dipakai, pilih port kosong lain dan gunakan nilai yang sama di kedua terminal. `TRUSTED_PROXIES` hanya mempercayai cloudflared lokal agar Laravel membaca skema HTTPS dan host dari forwarded headers. URL route/aset HTTP mengikuti request publik; jangan hardcode URL Quick Tunnel yang berubah. Jangan membuka port MySQL 33307 ke LAN/internet.
 
 **Terminal 2 — tunnel HTTP Laravel saja**
 
 ```powershell
-& 'C:\Maggot\.tools\cloudflared\cloudflared.exe' tunnel --protocol http2 --url http://127.0.0.1:8000
+$port = 8001 # harus sama dengan port Laravel di Terminal 1
+& 'C:\Maggot\.tools\cloudflared\cloudflared.exe' tunnel --protocol http2 --url "http://127.0.0.1:$port"
 ```
 
 HTTP/2 dipilih karena QUIC/UDP tidak stabil pada jaringan yang diuji; origin Laravel tetap loopback. Buka URL `https://....trycloudflare.com` yang tercetak. Nama baru dapat memerlukan waktu sebelum resolver DNS mengenalinya. Jika muncul error 1033 atau nama tidak ditemukan, periksa terminal cloudflared dan koneksi jaringan; jangan menonaktifkan CSRF atau mengaktifkan debug. `APP_DEBUG=false`, cookie secure, build aset Vite di `public/build`, serta rute tamu ke login diperiksa sebelum tunnel diaktifkan. Jangan membuat `public/hot`; jangan menonaktifkan CSRF, login, atau middleware akses untuk memperbaiki masalah tunnel. Berhenti dengan Ctrl+C di Terminal 2 untuk menutup URL publik, lalu Ctrl+C di Terminal 1 untuk menghentikan Laravel. MySQL lokal tetap berjalan setelahnya.

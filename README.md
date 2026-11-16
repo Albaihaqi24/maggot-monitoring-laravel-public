@@ -10,7 +10,7 @@ Launcher baru: **Mulai Maggot.cmd**. Setup sekali melalui **Setup Ngrok.cmd** se
 
 ## Mulai di laptop ini — akses lokal saja
 
-Klik dua kali **Mulai Lokal.cmd** untuk menjalankan MySQL/Laravel di latar belakang tanpa akun ngrok. Tunggu BERHASIL, lalu buka http://127.0.0.1:8000/login. Jendela launcher boleh ditutup; Hentikan Maggot.cmd menghentikan proses milik launcher. Mode ini tidak menyalakan atau mengganti tunnel.
+Klik dua kali **Mulai Lokal.cmd** untuk menjalankan MySQL/Laravel di latar belakang tanpa akun ngrok. Tunggu BERHASIL, lalu buka URL yang dicetak (port 8000, atau port kosong berikutnya hingga 8010 jika 8000 dipakai). Jendela launcher boleh ditutup; Hentikan Maggot.cmd menghentikan proses milik launcher. Mode ini tidak menyalakan atau mengganti tunnel.
 
 
 Opsi terminal untuk debugging (jendela harus tetap terbuka; untuk pemakaian biasa gunakan Mulai Lokal.cmd di atas). Buka PowerShell di **C:\Maggot\laravel-maggot**:
@@ -19,7 +19,7 @@ Opsi terminal untuk debugging (jendela harus tetap terbuka; untuk pemakaian bias
 .\scripts\start.ps1
 ```
 
-Buka http://127.0.0.1:8000. Skrip menyalakan MySQL terpisah pada loopback **33307** dan server Laravel. Tidak menggunakan MariaDB XAMPP dan tidak mengubah layanan port 3306. Tutup server dengan Ctrl+C. Data MySQL berada di folder induk `.tools/laravel/mysql-data`; jangan hapus folder itu.
+Buka URL yang dicetak. Skrip menyalakan MySQL terpisah pada loopback **33307** dan server Laravel pada port kosong pertama di rentang 8000–8010. Tidak menggunakan MariaDB XAMPP dan tidak mengubah layanan port 3306. Tutup server dengan Ctrl+C. Data MySQL berada di folder induk `.tools/laravel/mysql-data`; jangan hapus folder itu.
 
 Pada terminal PowerShell kedua, buat Owner pertama:
 
@@ -69,6 +69,8 @@ php artisan maggot:create-owner
 npm run build
 php artisan serve --host=127.0.0.1 --port=8000
 ```
+
+Jika port 8000 dipakai, gunakan port kosong lain; `scripts/start.ps1` memilih dan mencetak port yang tersedia secara otomatis.
 
 Urutan migration mengikuti timestamp: users → cache → jobs → create_monitoring_tables. Jangan menjalankan migrate:fresh/refresh pada database pengembangan atau produksi. Migration monitoring membuat constraint dan trigger audit. MySQL lokal portable memakai skip-log-bin; hosting dengan binary log mungkin memerlukan akun migrator/DBA yang berhak membuat trigger. Jangan memberikan SUPER ke user aplikasi hanya untuk mengatasi error migration. Jangan menjalankan ulang migration parsial tanpa inspeksi tabel dan backup.
 
@@ -144,6 +146,18 @@ Konfigurasi akses demo memakai **Cloudflare Quick Tunnel gratis**, tanpa akun/ka
 ```
 
 Command check hanya membaca target/config/skema, tanpa migration. ZIP source dan build tersimpan di storage/app/private/releases; tidak berisi .env asli, data atau dependency. Jalankan composer install --no-dev pada host. Backup/restore dan urutan migration ada pada docs/DEPLOYMENT.md.
+
+## Penjualan dan biaya (Owner)
+
+Menu **Penjualan & biaya** (`/finance`) mencatat pembeli, penjualan maggot/kasgot dari satu catatan panen, pembayaran bertahap, dan biaya umum atau per batch. Stok maggot dan kasgot dihitung terpisah; jumlah terjual tidak boleh melebihi panen, dan pembayaran tidak boleh melebihi sisa tagihan. Permintaan yang diulang memakai ID sama tidak menggandakan catatan. Semua penyimpanan keuangan dicatat dalam audit.
+
+Harga transaksi diisi pada penjualan. Harga acuan panen di Pengaturan tetap digunakan untuk estimasi panen; estimasi tersebut tidak menambah penjualan atau uang masuk. Satu penjualan memuat satu produk dari satu catatan panen. Setelah menyimpan penjualan, catat pembayaran pada tab Pembayaran, termasuk untuk penjualan yang langsung lunas.
+
+Ringkasan mengikuti bulan WIB: **penjualan** berdasarkan tanggal transaksi, **pembayaran** berdasarkan tanggal uang diterima, **biaya** berdasarkan tanggal biaya dikeluarkan, **laba berdasarkan biaya tercatat = penjualan - biaya**, dan **selisih kas = pembayaran - biaya**. Piutang menampilkan seluruh sisa tagihan sampai saat ini, terlepas dari filter bulan. Biaya yang tidak dicatat belum masuk perhitungan laba. Ekspor CSV keuangan tersedia per bulan dan hanya dapat diakses Owner.
+
+Schema baru disediakan oleh `database/migrations/2026_11_16_093254_create_finance_tables.php` (tabel `sales`, `sale_payments`, `expenses`). Startup tidak menjalankan migration. Pada database yang belum diaktifkan, halaman menampilkan pemberitahuan dan tidak membaca tabel keuangan yang belum ada. Pada 16 November 2026, pengguna menyetujui aktivasi dan hanya migration tersebut diterapkan ke `maggot_monitoring`, setelah backup privat 21 tabel dibuat. Database aktif kini berisi 24 tabel, tiga tabel keuangan masih kosong, dan jumlah data bisnis lama tetap sama. Migration historis dan data lama tidak diubah. Jangan menjalankan ulang migration secara sembarangan; periksa status terlebih dahulu.
+
+Verifikasi pengembangan 16 November 2026: 88 tes / 335 assertion lulus di MySQL testing terpisah, build Vite berhasil, browser menguji penjualan-refresh, cicilan, pelunasan, biaya, laba, CSV, penolakan Operator, serta layar 1440/390 px tanpa error JavaScript. Schema aktif sudah diperiksa sesudah aktivasi; pengujian yang menulis transaksi dan pembayaran tetap hanya memakai akun/database testing. Login aktif HTTP 200; halaman serta CSV keuangan tamu dialihkan ke login. Tidak memasukkan transaksi contoh ke database aktif.
 
 ## Mengulang pengujian browser
 

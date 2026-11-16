@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'sale.recorded' => 'Penjualan dicatat', 'payment.recorded' => 'Pembayaran diterima', 'expense.recorded' => 'Biaya dicatat',
     'active' => 'Aktif', 'ready' => 'Siap panen', 'completed' => 'Selesai', 'cancelled' => 'Dibatalkan', 'pending' => 'Menunggu', 'inactive' => 'Nonaktif',
     'waste' => 'Limbah masuk', 'feeding' => 'Pemberian pakan', 'biomass' => 'Biomassa', 'harvest' => 'Panen', 'issue' => 'Laporan masalah', 'cleaning' => 'Kebersihan', 'general' => 'Umum',
     'low' => 'Rendah', 'medium' => 'Sedang', 'high' => 'Tinggi',

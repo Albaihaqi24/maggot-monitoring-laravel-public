@@ -16,7 +16,7 @@ final class Decimal
             $sum = bcadd($sum, (string) $value, $scale);
         }
 
-return bcadd($sum, '0', $scale);
+        return bcadd($sum, '0', $scale);
     }
 
     public static function format(string|int|float|null $value, int $decimals = 2): string
@@ -26,6 +26,11 @@ return bcadd($sum, '0', $scale);
 
     public static function money(string|int|float|null $value): string
     {
-        return 'Rp '.self::format($value,0);
+        return 'Rp '.self::format($value, 0);
+    }
+
+    public static function saleTotal(string $quantity, string $price): string
+    {
+        return bcadd(bcmul($quantity, $price, 5), '0.005', 2);
     }
 }

@@ -38,7 +38,9 @@ try {
             Write-Host "$name - milik launcher aktif: $([bool]$owned)"
         }
         if (Test-Path -LiteralPath $settingsPath) { Write-Host ('Domain konfigurasi: ' + (Get-Content $settingsPath -Raw | ConvertFrom-Json).publicUrl) }
-        Write-Host 'Lokal: http://127.0.0.1:8000/login'
+        $statusPort = if ($state.laravel -and $state.laravel.port) { [int]$state.laravel.port } else { 8000 }
+        Write-Host "Lokal: http://127.0.0.1:$statusPort/login"
+        Write-Host "Halaman login Maggot aktif: $(Test-MaggotLogin "http://127.0.0.1:$statusPort")"
         exit 0
     }
     $requiredPaths = @($phpExecutable, (Join-Path $projectRoot 'artisan'), (Join-Path $projectRoot '.env'), $mysqlConfiguration)
@@ -70,7 +72,7 @@ try {
         exit 0
     }
     if ($Action -eq 'Local') {
-        $publicUrl = 'http://127.0.0.1:8000'
+        $publicUrl = $null
     } else {
         if (!(Test-Path -LiteralPath $settingsPath) -or !(Test-Path -LiteralPath $agentConfig)) { throw 'Domain akun/kredensial belum dikonfigurasi. Selesaikan login ngrok Free lalu jalankan Setup Ngrok.cmd. Tidak memakai URL acak.' }
         $settings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
@@ -102,11 +104,6 @@ try {
         Wait-MaggotReady { [bool](Get-MaggotListener 33307 $mysqlExecutable $mysqlConfiguration) } 'MySQL'
         }
     }
-    $env:APP_URL = $publicUrl
-    $env:APP_DEBUG = 'false'
-    $env:SESSION_SECURE_COOKIE = if ($Action -eq 'Local') { 'null' } else { 'true' }
-    $env:TRUSTED_PROXIES = '127.0.0.1'
-    $env:ASSET_URL = ''
     $artisan = Join-Path $projectRoot 'artisan'
     $databaseLog = Join-Path $privateRoot 'database-check.log'
     Push-Location $projectRoot
@@ -115,25 +112,67 @@ try {
     try { $databaseInfo = Get-Content -LiteralPath $databaseLog -Raw | ConvertFrom-Json }
     catch { throw 'Pemeriksaan database tidak menghasilkan metadata valid. Periksa log privat secara lokal.' }
     if ($databaseInfo.platform.config.driver -ne 'mysql' -or $databaseInfo.platform.config.database -ne 'maggot_monitoring' -or $databaseInfo.platform.config.username -ne 'maggot_app') { throw 'Target database tidak sesuai database lama maggot_monitoring/maggot_app. Startup dihentikan.' }
-    $webListener = Get-MaggotListener 8000 $phpExecutable $projectRoot
-    if ($webListener) {
-        Assert-MaggotProcess (Get-MaggotProcess $webListener.OwningProcess) $phpExecutable $projectRoot
-    } else {
-        $artisan = Join-Path $projectRoot 'artisan'
-        $startingWeb = @(Find-MaggotProcess $phpExecutable $projectRoot)
-        if ($startingWeb.Count -gt 0) {
-            Wait-MaggotReady { [bool](Get-MaggotListener 8000 $phpExecutable $projectRoot) } 'Laravel yang sedang mulai'
-            Assert-MaggotProcess (Get-MaggotProcess (Get-MaggotListener 8000 $phpExecutable $projectRoot).OwningProcess) $phpExecutable $projectRoot
+    $ownedWeb = Get-MaggotOwnedProcess $state.laravel
+    $laravelPort = $null
+    $webListener = $null
+    $reuseWeb = $false
+    $appUrl = $null
+    if ($ownedWeb) {
+        $laravelPort = if ($state.laravel.port) { [int]$state.laravel.port } else { Get-MaggotProcessPort $ownedWeb.CommandLine }
+        if (!$laravelPort) { throw 'Port Laravel milik launcher tidak tercatat dan tidak dapat dipulihkan dari command line.' }
+        $appUrl = if ($Action -eq 'Local') { "http://127.0.0.1:$laravelPort" } else { $publicUrl }
+        if (!$state.laravel.appUrl -or $state.laravel.appUrl -cne $appUrl) {
+            Stop-MaggotOwned $state.laravel
+            $state.laravel = $null
+            Write-MaggotJson $statePath $state
+            $ownedWeb = $null
         } else {
-            $ambiguous = @(Get-CimInstance Win32_Process -Filter "Name = 'php.exe'" | Where-Object { $_.CommandLine -match 'artisan.*serve.*--port=8000' })
-            if ($ambiguous.Count -gt 0) { throw 'Ada proses artisan serve port 8000 yang belum siap dan proyeknya belum terverifikasi. Tunggu atau periksa terminalnya; tidak membuat duplikat.' }
-            $state.laravel = Start-MaggotProcess $phpExecutable @("`"$artisan`"", 'serve', '--no-reload', '--host=127.0.0.1', '--port=8000', '--tries=1') $projectRoot (Join-Path $privateRoot 'laravel') $artisan
-        Write-MaggotJson $statePath $state
+            $webListener = Get-MaggotListener $laravelPort $phpExecutable $projectRoot -AllowUnverified
+            if (!$webListener) {
+                Wait-MaggotReady {
+                    $candidate = Get-MaggotListener $laravelPort $phpExecutable $projectRoot -AllowUnverified
+                    $candidate -and (Test-MaggotLaravelListener $candidate $laravelPort $phpExecutable $projectRoot)
+                } 'Laravel milik launcher yang sedang mulai'
+                $webListener = Get-MaggotListener $laravelPort $phpExecutable $projectRoot -AllowUnverified
+            }
+            if (!(Test-MaggotLaravelListener $webListener $laravelPort $phpExecutable $projectRoot)) { throw "Port $laravelPort tidak dimiliki Laravel proyek yang tercatat." }
+            $reuseWeb = $true
         }
     }
-    Wait-MaggotReady { Test-MaggotLogin 'http://127.0.0.1:8000' -ProxyCheck } 'Login Laravel, HTTPS proxy, dan secure cookie'
+    if (!$ownedWeb) {
+        $startingWeb = @(Find-MaggotProcess $phpExecutable $projectRoot | Where-Object { $_.CommandLine -match '(?i)artisan.*serve' })
+        if ($startingWeb.Count -gt 1) { throw 'Ada beberapa proses Laravel proyek yang belum dapat dibedakan. Periksa proses secara lokal; tidak membuat duplikat.' }
+        if ($startingWeb.Count -eq 1) {
+            $laravelPort = Get-MaggotProcessPort $startingWeb[0].CommandLine
+            if (!$laravelPort) { throw 'Laravel proyek sedang berjalan tetapi port-nya tidak dapat diverifikasi. Tidak membuat duplikat.' }
+            Wait-MaggotReady {
+                $candidate = Get-MaggotListener $laravelPort $phpExecutable $projectRoot -AllowUnverified
+                $candidate -and (Test-MaggotLaravelListener $candidate $laravelPort $phpExecutable $projectRoot)
+            } 'Laravel proyek yang sedang mulai'
+            $webListener = Get-MaggotListener $laravelPort $phpExecutable $projectRoot -AllowUnverified
+            if (!(Test-MaggotLaravelListener $webListener $laravelPort $phpExecutable $projectRoot)) { throw "Port $laravelPort belum dapat diverifikasi sebagai Laravel proyek." }
+            $reuseWeb = $true
+        } else {
+            $laravelPort = Get-MaggotAvailablePort -StartPort 8000 -EndPort 8010
+        }
+        $appUrl = if ($Action -eq 'Local') { "http://127.0.0.1:$laravelPort" } else { $publicUrl }
+    }
+    if ($laravelPort -ne 8000) { Write-Host "Port 8000 tidak tersedia; menggunakan port lokal $laravelPort." }
+    $localUrl = "http://127.0.0.1:$laravelPort"
+    $env:APP_URL = $appUrl
+    $env:APP_DEBUG = 'false'
+    $env:SESSION_SECURE_COOKIE = if ($Action -eq 'Local') { 'null' } else { 'true' }
+    $env:TRUSTED_PROXIES = '127.0.0.1'
+    $env:ASSET_URL = ''
+    if (!$reuseWeb) {
+        $state.laravel = Start-MaggotProcess $phpExecutable @("`"$artisan`"", 'serve', '--no-reload', '--host=127.0.0.1', "--port=$laravelPort", '--tries=1') $projectRoot (Join-Path $privateRoot 'laravel') $artisan
+        $state.laravel.port = $laravelPort
+        $state.laravel.appUrl = $appUrl
+        Write-MaggotJson $statePath $state
+    }
+    Wait-MaggotReady { Test-MaggotLogin $localUrl -ProxyCheck:($Action -ne 'Local') } 'Halaman login Laravel Maggot dan konfigurasi proxy'
     if ($Action -eq 'Local') {
-        Write-Host 'BERHASIL: Laravel lokal siap di http://127.0.0.1:8000/login'
+        Write-Host "BERHASIL: Laravel lokal siap di $localUrl/login"
         Write-Host 'Proses berjalan di latar belakang; jendela launcher boleh ditutup. Tidak menyalakan atau mengganti tunnel.'
         exit 0
     }
@@ -144,18 +183,19 @@ try {
         Wait-MaggotReady { [bool](Get-MaggotListener 4040 $ngrokExecutable $agentConfig) } 'Agent ngrok yang sedang mulai'
         Assert-MaggotProcess (Get-MaggotProcess (Get-MaggotListener 4040 $ngrokExecutable $agentConfig).OwningProcess) $ngrokExecutable $agentConfig
     } else {
-        $state.tunnel = Start-MaggotProcess $ngrokExecutable @('http', 'http://127.0.0.1:8000', "--url=$publicUrl", "--config=`"$agentConfig`"", '--inspect=false', '--log=stdout', '--log-format=json') $projectRoot (Join-Path $privateRoot 'ngrok') $agentConfig
+        $state.tunnel = Start-MaggotProcess $ngrokExecutable @('http', $localUrl, "--url=$publicUrl", "--config=`"$agentConfig`"", '--inspect=false', '--log=stdout', '--log-format=json') $projectRoot (Join-Path $privateRoot 'ngrok') $agentConfig
+        $state.tunnel.port = $laravelPort
         Write-MaggotJson $statePath $state
     }
     Wait-MaggotReady {
         try {
             $tunnels = (Invoke-RestMethod 'http://127.0.0.1:4040/api/tunnels' -TimeoutSec 3).tunnels
-            return @($tunnels | Where-Object { $_.public_url -eq $publicUrl -and $_.config.addr -eq 'http://127.0.0.1:8000' }).Count -eq 1
+            return @($tunnels | Where-Object { $_.public_url -eq $publicUrl -and $_.config.addr -eq $localUrl }).Count -eq 1
         } catch { return $false }
     } 'ngrok assigned domain (jika akun/kuota menolak, periksa dashboard Free dan log lokal)' 40
     Wait-MaggotReady { Test-MaggotLogin $publicUrl } 'Login HTTPS publik pada domain yang diminta' 40
     Write-Host 'BERHASIL: halaman login lokal dan publik telah merespons.'
-    Write-Host 'Lokal : http://127.0.0.1:8000/login'
+    Write-Host "Lokal : $localUrl/login"
     Write-Host "Publik: $publicUrl/login"
     Write-Host 'Alamat harus sama setiap restart selama assigned dev domain dan akun ini tidak diubah.'
 } catch {

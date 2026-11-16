@@ -4,6 +4,7 @@ $links=$owner?[
  ['owner.dashboard','Ringkasan','dashboard'],
  ['operations','Catat operasional','plus'],
  ['batches','Batch budidaya','batch'],
+ ['finance','Penjualan & biaya','coins'],
  ['tasks','Jadwal & tugas','clipboard'],
  ['operators','Operator','users'],
  ['settings','Pengaturan','settings'],

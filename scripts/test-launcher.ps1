@@ -29,6 +29,12 @@ try {
     $content = [IO.File]::ReadAllText($environmentPath)
     Assert-Launcher ($content.Contains('DB_PASSWORD=fixture-do-not-change') -and $content.Contains('APP_KEY=fixture-key') -and $content.Contains('DB_DATABASE=fixture_database')) 'Preserve database and app credentials'
     Assert-Launcher ($content.Contains('APP_DEBUG=false') -and $content.Contains('SESSION_SECURE_COOKIE=true') -and $content.Contains('TRUSTED_PROXIES=127.0.0.1')) 'Safe public settings'
+    $loginHtml = '<html><head><title>Masuk · Maggot Monitoring</title></head><body><input type="email" name="email"><input type="password" name="password"></body></html>'
+    Assert-Launcher (Test-MaggotLoginResponse 200 $loginHtml 'session=fixture; Path=/') 'Accept the actual Maggot login page'
+    Assert-Launcher (!(Test-MaggotLoginResponse 404 '{"detail":"Not Found"}' '')) 'Reject JSON 404 from an unrelated listener'
+    $proxyLoginHtml = $loginHtml.Replace('</body>', '<a href="https://launcher-check.ngrok-free.app/login">Login</a></body>')
+    Assert-Launcher (Test-MaggotLoginResponse 200 $proxyLoginHtml 'session=fixture; Path=/; Secure' -ProxyCheck) 'Check HTTPS proxy URL and secure cookie'
+    Assert-Launcher (!(Test-MaggotLoginResponse 200 $loginHtml 'session=fixture; Path=/' -ProxyCheck)) 'Reject insecure proxy cookie'
     $oldTimestamp = [DateTime]::UtcNow.AddMinutes(-5)
     [IO.File]::SetLastWriteTimeUtc($environmentPath, $oldTimestamp)
     Set-MaggotPublicEnvironment $environmentPath 'https://assigned-name.ngrok-free.app'
@@ -54,6 +60,10 @@ try {
         function Get-NetTCPConnection { param($State, $ErrorAction) [pscustomobject]@{ LocalAddress = '127.0.0.1'; LocalPort = $fixturePort; OwningProcess = 0 } }
         $fallback = Get-MaggotListener $fixturePort $currentProcess.ExecutablePath $currentProcess.CommandLine
         Assert-Launcher ($fallback.OwningProcess -eq $PID) 'PID zero metadata falls back to real TCP and verified process'
+        $unverified = Get-MaggotListener $fixturePort -AllowUnverified
+        Assert-Launcher ($unverified.OwningProcess -eq 0) 'Treat an active unknown listener as occupied'
+        $availablePort = Get-MaggotAvailablePort -StartPort $fixturePort -EndPort ($fixturePort + 1)
+        Assert-Launcher ($availablePort -eq ($fixturePort + 1)) 'Select a free fallback port instead of an unknown listener'
         function Get-NetTCPConnection { param($State, $ErrorAction) throw 'Metadata unavailable in fixture' }
         $fallback = Get-MaggotListener $fixturePort $currentProcess.ExecutablePath $currentProcess.CommandLine
         Assert-Launcher ($fallback.OwningProcess -eq $PID) 'Unavailable port metadata still requires TCP and process identity'
@@ -68,6 +78,9 @@ try {
     $parseErrors = $null
     [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'public.ps1'), [ref]$tokens, [ref]$parseErrors) | Out-Null
     Assert-Launcher ($parseErrors.Count -eq 0) 'Public launcher parses'
+    $parseErrors = $null
+    [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'start.ps1'), [ref]$tokens, [ref]$parseErrors) | Out-Null
+    Assert-Launcher ($parseErrors.Count -eq 0) 'Debug startup script parses'
     $ownedFixture = Start-MaggotProcess "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" @('-NoProfile', '-Command', '"Start-Sleep -Seconds 30"') $testRoot (Join-Path $testRoot 'fixture-process') 'Start-Sleep'
     Assert-Launcher ([bool](Get-MaggotOwnedProcess $ownedFixture)) 'Real child process ownership'
     Stop-MaggotOwned $ownedFixture

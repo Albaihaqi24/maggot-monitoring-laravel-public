@@ -4,7 +4,7 @@
 <section class="kpi-grid" aria-label="Statistik utama" data-testid="main-kpis">
  <x-kpi-card label="Panen maggot" :value="\App\Support\Decimal::format($kpis['maggot_kg'],3)" unit="kg" icon="scale" note="Hasil panen pada bulan terpilih"/>
  <x-kpi-card label="Sampah terolah" :value="\App\Support\Decimal::format($kpis['fed_tons'],3)" unit="ton" icon="leaf" note="Limbah yang benar-benar diberikan sebagai pakan"/>
- <x-kpi-card label="Estimasi pendapatan" :value="\App\Support\Decimal::money($kpis['income'])" icon="coins" note="Nilai panen bulan terpilih, belum dikurangi biaya"/>
+ <x-kpi-card label="Estimasi pendapatan" :value="\App\Support\Decimal::money($kpis['income'])" icon="coins" note="Nilai seluruh panen. Transaksi aktual ada di Penjualan & biaya."/>
  <x-kpi-card label="FCR" :value="$kpis['fcr']??'Belum tersedia'" icon="ratio" note="Total pakan / hasil maggot dari kelompok batch selesai yang sama"/>
 </section>
 <section class="card flex flex-wrap items-center justify-between gap-5 !py-4" aria-label="Statistik tambahan">
