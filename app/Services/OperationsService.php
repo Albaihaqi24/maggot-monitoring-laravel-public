@@ -80,7 +80,7 @@ class OperationsService
             $task = null;
             if (! empty($data['task_id'])) {
                 $task = Task::query()->lockForUpdate()->findOrFail($data['task_id']);
-                if ($task->status !== 'pending' || $task->kind !== $kind || $task->batch_id !== $batch?->id || ($task->assigned_to !== $actor->id && ! $actor->isOwner())) {
+                if ($task->status !== 'pending' || $task->kind !== $kind || $task->batch_id !== $batch?->id || $task->assigned_to !== $actor->id) {
                     throw ValidationException::withMessages(['task_id' => 'Tugas tidak sesuai, bukan milik petugas, atau sudah selesai.']);
                 }
             }
@@ -135,7 +135,7 @@ class OperationsService
             Gate::forUser($actor)->authorize('operate');
             Setting::query()->lockForUpdate()->findOrFail(1);
             $task = Task::query()->lockForUpdate()->findOrFail($taskId);
-            abort_unless($actor->isOwner() || $task->assigned_to === $actor->id, 403);
+            abort_unless($task->assigned_to === $actor->id, 403);
             if (! in_array($task->kind, ['cleaning', 'general'], true)) {
                 throw ValidationException::withMessages(['task' => 'Tugas pakan/panen selesai hanya setelah log yang sesuai disimpan.']);
             }
@@ -146,7 +146,7 @@ class OperationsService
                 throw ValidationException::withMessages(['task' => 'Tugas telah dibatalkan.']);
             }
             $task->update(['status' => 'completed', 'completed_at' => now()]);
-            $this->audit->record($actor,'task.completed',$task);
+            $this->audit->record($actor, 'task.completed', $task);
         }, 3);
     }
 }

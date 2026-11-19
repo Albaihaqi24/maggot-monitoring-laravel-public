@@ -11,6 +11,7 @@ use App\Models\Task;
 use App\Models\WasteIntakeLog;
 use App\Services\OperationsService;
 use App\Support\Clock;
+use App\Support\LocksAuthenticatedIdentity;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Layout;
@@ -20,13 +21,21 @@ use Livewire\WithPagination;
 #[Layout('layouts.app')]
 class OperatorDashboard extends Component
 {
+    use LocksAuthenticatedIdentity;
     use WithPagination;
 
     public string $historyKind = 'feeding';
 
+    public function mount(): void
+    {
+        Gate::authorize('operator');
+        $this->bindAuthenticatedIdentity();
+    }
+
     public function completeTask(int $id, OperationsService $service): void
     {
-        Gate::authorize('operate');
+        $this->authorizeAuthenticatedIdentity();
+        Gate::authorize('operator');
         $service->completeTask(auth()->user(), $id);
         session()->flash('status', 'Tugas selesai dicatat.');
     }
@@ -38,7 +47,8 @@ class OperatorDashboard extends Component
 
     public function render(): View
     {
-        Gate::authorize('operate');
+        $this->authorizeAuthenticatedIdentity();
+        Gate::authorize('operator');
         $model = match ($this->historyKind) {
             'waste' => WasteIntakeLog::class,'harvest' => HarvestLog::class,'biomass' => BiomassLog::class,'issue' => IssueReport::class,default => FeedingLog::class
         };

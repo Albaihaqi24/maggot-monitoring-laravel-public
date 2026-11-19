@@ -34,7 +34,7 @@ class DashboardLayoutTest extends TestCase
         $ready = Batch::factory()->create(['status' => 'ready']);
         Livewire::actingAs($user)->withQueryParams(['kind' => 'harvest', 'batch' => $ready->id])->test(Operations::class)->assertSet('form.kind', 'harvest')->assertSet('form.batch_id', (string) $ready->id);
         $ready->update(['archived_at' => now()]);
-        $this->actingAs($user)->get('/operations?kind=harvest&batch='.$ready->id)->assertNotFound();
+        $this->actingAs($user)->get('/operator/operations?kind=harvest&batch='.$ready->id)->assertNotFound();
     }
 
     public function test_failed_submission_keeps_operator_input_and_writes_nothing(): void

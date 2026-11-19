@@ -45,6 +45,10 @@ Sesuaikan harga acuan maggot dan kasgot di Pengaturan. Harga yang sudah tersalin
 
 Identitas petugas selalu dari session. Registrasi menghasilkan Operator pending, tanpa pilihan role. Penonaktifan mencabut session tersimpan, dan setiap action memeriksa status terbaru. Trigger MySQL menolak UPDATE/DELETE audit.
 
+Pencatatan operasional (`/operator/operations`) dan pelaksanaan tugas hanya untuk Operator aktif. Owner menjadwalkan, membatalkan dan memantau tugas, mengelola batch/akun/pengaturan/keuangan, serta membaca laporan; Owner tidak boleh mencatat pekerjaan lapangan atau menyelesaikan tugas Petugas. Pilihan pelaksana dan validasi server hanya menerima Operator aktif. Data historis tetap dipertahankan. URL lama `/owner/operations` mengarahkan Owner ke ringkasan dengan penjelasan, tanpa membuka formulir. Profil tetap terpisah di `/owner/profile` dan `/operator/profile`; `/operations` dan `/profile` lama mengarah sesuai akun aktif. Middleware role juga berlaku pada pembaruan Livewire. State operasional, profil, dan dashboard Petugas terikat pada ID serta role akun yang membuka halaman; jika akun/role berubah, aksi lama dihentikan sebelum menyimpan dan halaman diarahkan ke ruang kerja akun aktif dengan pemberitahuan. Sesi yang sudah keluar/berakhir diarahkan ke Login, akun pending ke halaman persetujuan, dan akun nonaktif dikeluarkan. Pengalihan tidak mengirim ulang formulir.
+
+Tab dalam satu profil browser berbagi sesi login. BroadcastChannel memberi tahu tab lain saat akun berubah, tanpa membagikan token, password atau cookie. Jika browser tidak mendukungnya, server tetap memeriksa setiap navigasi dan aksi; konflik sesi Livewire (409 khusus sesi), sesi berakhir (401), atau CSRF lama (419) memicu pemulihan. Penolakan izin tindakan biasa (403) tetap berlaku. Tidak menyimpan token autentikasi di LocalStorage/SessionStorage dan tidak menonaktifkan CSRF. Untuk memakai Owner dan Petugas sekaligus, gunakan profil browser berbeda atau jendela privat. Setelah pembaruan ini, muat ulang tab lama sebelum mengisi formulir kembali; isian yang belum disimpan dapat hilang saat berpindah akun.
+
 ## Instalasi di mesin lain
 
 Butuh PHP **8.4+** (BCMath, PDO MySQL, intl untuk utilitas CLI, mbstring, OpenSSL, cURL, fileinfo, DOM/XML, tokenizer, Ctype; ZIP untuk Composer), Composer 2, Node 24 LTS + npm, **MySQL 8.4**. Jangan menggunakan SQLite untuk tes.
@@ -76,7 +80,7 @@ Urutan migration mengikuti timestamp: users → cache → jobs → create_monito
 
 ## Data demo opsional
 
-Tidak ada data operasional simulasi secara otomatis. Buat Owner lebih dahulu, kemudian jika memang ingin contoh:
+Tidak ada data operasional simulasi secara otomatis. Buat Owner dan setujui setidaknya satu Operator aktif lebih dahulu, kemudian jika memang ingin contoh:
 
 ```powershell
 .\scripts\artisan.ps1 db:seed --class=DemoSeeder
@@ -159,6 +163,14 @@ Schema baru disediakan oleh `database/migrations/2026_11_16_093254_create_financ
 
 Verifikasi pengembangan 16 November 2026: 88 tes / 335 assertion lulus di MySQL testing terpisah, build Vite berhasil, browser menguji penjualan-refresh, cicilan, pelunasan, biaya, laba, CSV, penolakan Operator, serta layar 1440/390 px tanpa error JavaScript. Schema aktif sudah diperiksa sesudah aktivasi; pengujian yang menulis transaksi dan pembayaran tetap hanya memakai akun/database testing. Login aktif HTTP 200; halaman serta CSV keuangan tamu dialihkan ke login. Tidak memasukkan transaksi contoh ke database aktif.
 
+## Melihat database lokal di phpMyAdmin
+
+Web memakai MySQL 8.4 pada `127.0.0.1:33307`, database `maggot_monitoring`, akun `maggot_app`. MariaDB bawaan XAMPP pada port 3306 adalah instance berbeda, sehingga database dengan nama sama di sana tidak menunjukkan data web ini.
+
+Pada laptop ini buka http://127.0.0.1/phpmyadmin/index.php?server=2 dan pilih profil **Maggot Monitoring - MySQL 8.4 (33307)**. Login memakai akun database `maggot_app` dan nilai `DB_PASSWORD` dari `.env` lokal, bukan sandi akun Owner web. Profil menggunakan autentikasi cookie; password database tidak disimpan dalam konfigurasi phpMyAdmin. Apache tetap membatasi phpMyAdmin ke akses lokal. Konfigurasi laptop ini berada di `C:\xampp\phpMyAdmin\config.inc.php`; backup sebelumnya tersimpan privat di `%LOCALAPPDATA%\MaggotMonitoring\backups` dan tidak masuk repository.
+
+Form tugas pakan/panen hanya menawarkan batch aktif atau siap panen. Ketika seluruh batch selesai/diarsipkan, form memberi penjelasan dan tautan membuat batch baru; riwayat tetap tersimpan. Tugas umum/kebersihan boleh tanpa batch. Mengganti jenis tugas mempertahankan judul, petugas dan tenggat. Input operasional sebaiknya melalui web agar validasi, relasi, dan audit tetap dijalankan.
+
 ## Mengulang pengujian browser
 
 ```powershell
@@ -168,3 +180,5 @@ Verifikasi pengembangan 16 November 2026: 88 tes / 335 assertion lulus di MySQL 
 ```
 
 Pada terminal lain: node scripts/verify-browser.cjs. Playwright dipasang terpisah di .tools/laravel-browser pada folder induk; Chrome memakai instalasi lokal. Mesin lain dapat mengatur PLAYWRIGHT_MODULE_PATH dan CHROME_PATH. Skrip hanya mengakses loopback 8001 dan akun fixture. Jangan menjalankan phpunit bersama server uji karena tes membuat ulang tabel DB testing. Screenshot/laporan tersimpan privat di storage/app/private/ui-verification.
+
+Untuk regresi sesi antar-tab saja, jalankan `node scripts/verify-browser.cjs --session-only`. Skenario mencakup notifikasi antar-tab, pemulihan ke role aktif, penolakan snapshot lama, browser tanpa BroadcastChannel, CSRF kedaluwarsa, logout, serta memastikan isian lama tidak tersimpan.

@@ -83,7 +83,7 @@ class DashboardTest extends TestCase
 
     public static function ownerPages(): array
     {
-        return array_map(fn ($path) => [$path], ['/owner', '/batches', '/tasks', '/operators', '/settings', '/operations', '/profile', '/operator']);
+        return array_map(fn ($path) => [$path], ['/owner', '/batches', '/tasks', '/operators', '/settings', '/owner/profile', '/finance']);
     }
 
     #[DataProvider('ownerPages')]

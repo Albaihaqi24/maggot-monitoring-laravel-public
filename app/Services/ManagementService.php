@@ -112,8 +112,9 @@ class ManagementService
 
         return DB::transaction(function () use ($actor, $data): Task {
             Setting::query()->lockForUpdate()->findOrFail(1);
-            if (! User::query()->whereKey($data['assigned_to'])->where('status', 'active')->exists()) {
-                throw ValidationException::withMessages(['assigned_to' => 'Petugas belum aktif.']);
+            $assignee = User::query()->lockForUpdate()->find($data['assigned_to']);
+            if (! $assignee?->isOperator()) {
+                throw ValidationException::withMessages(['assigned_to' => 'Pilih Operator aktif. Owner tidak dapat ditugaskan sebagai pelaksana.']);
             }
             if ($data['batch_id'] && ! Batch::query()->whereKey($data['batch_id'])->whereIn('status', ['active', 'ready'])->whereNull('archived_at')->exists()) {
                 throw ValidationException::withMessages(['batch_id' => 'Batch tidak aktif.']);

@@ -4,9 +4,9 @@ namespace App\Livewire;
 
 use App\Rules\PasswordBytes;
 use App\Services\AuditService;
+use App\Support\LocksAuthenticatedIdentity;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
@@ -15,6 +15,8 @@ use Livewire\Component;
 #[Layout('layouts.app')]
 class Profile extends Component
 {
+    use LocksAuthenticatedIdentity;
+
     public string $name = '';
 
     public string $email = '';
@@ -27,14 +29,14 @@ class Profile extends Component
 
     public function mount(): void
     {
-        Gate::authorize('operate');
+        $this->bindAuthenticatedIdentity();
         $this->name = auth()->user()->name;
         $this->email = auth()->user()->email;
     }
 
     public function save(AuditService $audit): void
     {
-        Gate::authorize('operate');
+        $this->authorizeAuthenticatedIdentity();
         $user = auth()->user();
         $this->email = mb_strtolower(trim($this->email));
         $data = $this->validate(['name' => 'required|string|max:100', 'email' => ['required', 'email', 'max:255', Rule::unique('users')->ignore($user->id)], 'current_password' => [$this->password !== '' || $this->email !== $user->email ? 'required' : 'nullable', 'current_password'], 'password' => ['nullable', 'string', 'min:8', 'confirmed', new PasswordBytes]]);
@@ -54,7 +56,7 @@ class Profile extends Component
 
     public function render(): View
     {
-        Gate::authorize('operate');
+        $this->authorizeAuthenticatedIdentity();
 
         return view('livewire.profile');
     }

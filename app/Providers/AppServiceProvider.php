@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Http\Middleware\EnsureActive;
+use App\Http\Middleware\EnsureOperator;
 use App\Http\Middleware\EnsureOwner;
 use App\Models\Batch;
 use App\Models\User;
@@ -23,9 +24,11 @@ class AppServiceProvider extends ServiceProvider
     {
         Gate::policy(User::class, UserPolicy::class);
         Gate::policy(Batch::class, BatchPolicy::class);
-        Gate::define('operate', fn (User $user): bool => $user->isActive());
+        Gate::define('access-workspace', fn (User $user): bool => $user->isOwner() || $user->isOperator());
+        Gate::define('operate', fn (User $user): bool => $user->isOperator());
+        Gate::define('operator', fn (User $user): bool => $user->isOperator());
         Gate::define('manage', fn (User $user): bool => $user->isOwner());
-        Livewire::addPersistentMiddleware([EnsureActive::class, EnsureOwner::class]);
+        Livewire::addPersistentMiddleware([EnsureActive::class, EnsureOwner::class, EnsureOperator::class]);
         RateLimiter::for('password-email', fn (Request $request): Limit => Limit::perMinute(5)->by((string) $request->ip()));
     }
 }

@@ -25,6 +25,8 @@ class EnsureActive
         if ($user->status !== 'active') {
             return redirect()->route('pending');
         }
+        abort_unless(in_array($user->role, ['owner', 'operator'], true), 403);
+        Auth::setUser($user);
         $response = $next($request);
         $response->headers->set('Cache-Control', 'private, no-store');
 

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf-token" content="{{ csrf_token() }}"><title>Maggot Monitoring</title>@vite(['resources/css/app.css','resources/js/app.js']) @livewireStyles</head>
-<body>
+<body data-session-recovery-url="{{ route('session.recover') }}" data-account-context="{{ auth()->id().':'.auth()->user()->role }}">
 @php($owner=auth()->user()->isOwner())
 <div x-data="{navOpen:false,desktop:window.innerWidth>=1100}" @resize.window.debounce.100ms="desktop=window.innerWidth>=1100; if(desktop)navOpen=false" @keydown.escape.window="if(navOpen){navOpen=false; $refs.menu.focus()}" x-effect="document.body.style.overflow=navOpen&&!desktop?'hidden':''" class="workspace-shell">
  <div x-cloak x-show="navOpen&&!desktop" class="drawer-overlay" @click="navOpen=false; $refs.menu.focus()" aria-hidden="true"></div>

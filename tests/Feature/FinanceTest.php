@@ -149,8 +149,8 @@ class FinanceTest extends TestCase
     {
         $this->get('/finance')->assertRedirect(route('login'));
         $operator = User::factory()->active()->create();
-        $this->actingAs($operator)->get('/finance')->assertForbidden();
-        $this->actingAs($operator)->get('/finance.csv?month=2026-11')->assertForbidden();
+        $this->actingAs($operator)->get('/finance')->assertRedirect(route('session.recover'));
+        $this->actingAs($operator)->get('/finance.csv?month=2026-11')->assertRedirect(route('session.recover'));
         Livewire::actingAs($operator)->test(Finance::class)->assertForbidden();
         try {
             $this->record($operator, 'expense', ['amount' => '1']);

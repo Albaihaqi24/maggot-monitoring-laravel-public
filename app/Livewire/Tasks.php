@@ -43,6 +43,12 @@ class Tasks extends Component
         $this->resetPage();
     }
 
+    public function updatedKind(): void
+    {
+        Gate::authorize('manage');
+        $this->resetValidation('batch_id');
+    }
+
     public function updatedFilter(): void
     {
         $this->resetPage();
@@ -67,6 +73,6 @@ class Tasks extends Component
     {
         Gate::authorize('manage');
 
-        return view('livewire.tasks', ['tasks' => Task::query()->with(['batch', 'assignee'])->where('title', 'like', '%'.mb_substr($this->search, 0, 80).'%')->when($this->filter, fn ($q) => $q->where('status', $this->filter))->orderBy('due_at')->paginate(10), 'batches' => Batch::query()->whereIn('status', ['active', 'ready'])->whereNull('archived_at')->get(), 'staff' => User::query()->where('status', 'active')->orderBy('name')->get()]);
+        return view('livewire.tasks', ['tasks' => Task::query()->with(['batch', 'assignee'])->where('title', 'like', '%'.mb_substr($this->search, 0, 80).'%')->when($this->filter, fn ($q) => $q->where('status', $this->filter))->orderBy('due_at')->paginate(10), 'batches' => Batch::query()->whereIn('status', ['active', 'ready'])->whereNull('archived_at')->get(), 'staff' => User::query()->where('status', 'active')->where('role', 'operator')->orderBy('name')->get()]);
     }
 }

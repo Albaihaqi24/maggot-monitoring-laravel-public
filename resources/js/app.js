@@ -1,6 +1,44 @@
 import { Livewire, Alpine } from '../../vendor/livewire/livewire/dist/livewire.esm';
 import Chart from 'chart.js/auto';
 
+const recoveryUrl = document.body.dataset.sessionRecoveryUrl;
+let recoveringSession = false;
+function recoverSession() {
+ if (!recoveryUrl || recoveringSession) return;
+ recoveringSession = true;
+ window.location.replace(recoveryUrl);
+}
+
+// Only a public account identifier is shared; the server resolves the current session.
+if (typeof BroadcastChannel !== 'undefined') {
+ const channel = new BroadcastChannel('maggot-account-context');
+ const context = document.body.dataset.accountContext;
+ channel.onmessage = ({ data }) => {
+  if (data?.type === 'account-context' && typeof data.context === 'string' && data.context !== context) recoverSession();
+ };
+ channel.postMessage({ type: 'account-context', context });
+}
+
+Livewire.interceptRequest(({ onError, onRedirect }) => {
+ onRedirect(({ url, preventDefault }) => {
+  const destination = new URL(url, window.location.href);
+  if (destination.origin === window.location.origin && destination.pathname === '/login') {
+   preventDefault();
+   recoverSession();
+  }
+ });
+ onError(({ response, body, preventDefault }) => {
+  let sessionChanged = false;
+  if (response.status === 409) {
+   try { sessionChanged = JSON.parse(body).code === 'SESSION_CHANGED'; } catch { /* Other conflicts keep normal error handling. */ }
+  }
+  if (recoveryUrl && (sessionChanged || response.status === 419 || response.status === 401)) {
+   preventDefault();
+   recoverSession();
+  }
+ });
+});
+
 // Chart.js instances stay outside Alpine's reactive state.
 Alpine.data('operationsCharts', initial => ({
  init() { this.$nextTick(() => this.draw(initial)); },

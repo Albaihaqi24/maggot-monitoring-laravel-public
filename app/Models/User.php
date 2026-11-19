@@ -30,6 +30,11 @@ class User extends Authenticatable
         return static::query()->whereKey($this->id)->where('status', 'active')->where('role', 'owner')->exists();
     }
 
+    public function isOperator(): bool
+    {
+        return static::query()->whereKey($this->id)->where('status', 'active')->where('role', 'operator')->exists();
+    }
+
     public function wasteIntakeLogs(): HasMany
     {
         return $this->hasMany(WasteIntakeLog::class);

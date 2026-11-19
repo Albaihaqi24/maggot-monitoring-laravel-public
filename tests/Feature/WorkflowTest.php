@@ -50,7 +50,7 @@ class WorkflowTest extends TestCase
         $kpi = app(DashboardService::class)->ownerKpis($owner, '2026-10');
         $this->assertSame('5.000', $kpi['fcr']);
         $this->assertSame(0, bccomp('23000', $kpi['income'], 2));
-        $this->get('/reports.csv?from=2026-10-28&until=2026-10-28')->assertForbidden();
+        $this->get('/reports.csv?from=2026-10-28&until=2026-10-28')->assertRedirect(route('session.recover'));
         $response = $this->actingAs($owner)->get('/reports.csv?from=2026-10-28&until=2026-10-28')->assertOk();
         $this->assertStringContainsString('panen', $response->streamedContent());
     }
@@ -61,13 +61,13 @@ class WorkflowTest extends TestCase
         $task = Task::factory()->create(['kind' => 'feeding', 'batch_id' => Batch::factory(), 'assigned_to' => $operator->id]);
         Livewire::actingAs($operator)->withQueryParams(['kind' => 'feeding', 'task' => $task->id])->test(Operations::class)->assertSet('form.kind', 'feeding')->assertSet('form.task_id', (string) $task->id)->assertSet('form.batch_id', (string) $task->batch_id);
         $other = Task::factory()->create(['kind' => 'feeding', 'batch_id' => Batch::factory()]);
-        $this->actingAs($operator)->get('/operations?kind=feeding&task='.$other->id)->assertNotFound();
+        $this->actingAs($operator)->get('/operator/operations?kind=feeding&task='.$other->id)->assertNotFound();
     }
 
     public function test_overlong_utf8_password_is_validation_error_not_server_error(): void
     {
         $password = str_repeat('é', 37);
-        $this->post('/register',['name' => 'Operator', 'email' => 'length@example.test', 'password' => $password, 'password_confirmation' => $password])->assertSessionHasErrors('password');
-        $this->assertDatabaseCount('users',0);
+        $this->post('/register', ['name' => 'Operator', 'email' => 'length@example.test', 'password' => $password, 'password_confirmation' => $password])->assertSessionHasErrors('password');
+        $this->assertDatabaseCount('users', 0);
     }
 }

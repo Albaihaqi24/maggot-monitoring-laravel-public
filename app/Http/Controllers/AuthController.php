@@ -19,6 +19,27 @@ use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
+    public function recoverSession(Request $request): RedirectResponse
+    {
+        $user = $request->user()?->fresh();
+        if ($user?->isOwner()) {
+            $route = 'owner.dashboard';
+        } elseif ($user?->isOperator()) {
+            $route = 'operator.dashboard';
+        } elseif ($user?->role === 'operator' && $user->status === 'pending') {
+            $route = 'pending';
+        } else {
+            Auth::logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+            $route = 'login';
+        }
+
+        // A URL marker keeps the notice local to each tab, unlike shared flash data.
+        return redirect()->route($route, ['session_changed' => 1])
+            ->header('Cache-Control', 'private, no-store');
+    }
+
     public function login(LoginRequest $request): RedirectResponse
     {
         $key = Str::transliterate($request->string('email')->toString()).'|'.$request->ip();

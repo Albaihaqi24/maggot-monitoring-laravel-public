@@ -15,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => redirect()->route(auth()->check() ? 'dashboard' : 'login'));
+Route::get('/session/recover', [AuthController::class, 'recoverSession'])->name('session.recover');
 Route::middleware('guest')->group(function (): void {
     Route::view('/login', 'auth.login')->name('login');
     Route::post('/login', [AuthController::class, 'login'])->name('login.store');
@@ -28,13 +29,22 @@ Route::middleware('guest')->group(function (): void {
 Route::middleware('auth')->group(function (): void {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
     Route::view('/pending', 'auth.pending')->name('pending');
-    Route::get('/dashboard', fn (Request $request) => redirect()->route($request->user()->status === 'pending' ? 'pending' : ($request->user()->isOwner() ? 'owner.dashboard' : 'operator.dashboard')))->name('dashboard');
+    Route::get('/dashboard', fn (Request $request) => redirect()->route($request->user()->isOwner() ? 'owner.dashboard' : 'operator.dashboard'))->middleware('active')->name('dashboard');
     Route::middleware('active')->group(function (): void {
-        Route::get('/operator', OperatorDashboard::class)->name('operator.dashboard');
-        Route::get('/operations', Operations::class)->name('operations');
-        Route::get('/profile', Profile::class)->name('profile');
+        Route::get('/operations', fn (Request $request) => redirect()->route(
+            $request->user()->isOwner() ? 'owner.operations' : 'operator.operations',
+            $request->only(['kind', 'task', 'batch'])
+        ))->name('operations');
+        Route::get('/profile', fn (Request $request) => redirect()->route($request->user()->isOwner() ? 'owner.profile' : 'operator.profile'))->name('profile');
+        Route::middleware('operator')->group(function (): void {
+            Route::get('/operator', OperatorDashboard::class)->name('operator.dashboard');
+            Route::get('/operator/operations', Operations::class)->name('operator.operations');
+            Route::get('/operator/profile', Profile::class)->name('operator.profile');
+        });
         Route::middleware('owner')->group(function (): void {
             Route::get('/owner', OwnerDashboard::class)->name('owner.dashboard');
+            Route::get('/owner/operations', fn () => redirect()->route('owner.dashboard', ['operator_only' => 1]))->name('owner.operations');
+            Route::get('/owner/profile', Profile::class)->name('owner.profile');
             Route::get('/batches', Batches::class)->name('batches');
             Route::get('/tasks', Tasks::class)->name('tasks');
             Route::get('/operators', Operators::class)->name('operators');
